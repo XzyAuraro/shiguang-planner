@@ -344,6 +344,23 @@ test('preference-aware scheduler supports focused vs interleaved modes and inter
  assert.ok(!pFocus.jobs.some(j=>j.n.includes('阶段刷题与巩固')),'review_then_practice should keep practice at the end')
  const day0FocusSubjs=new Set(pFocus.plan.filter(b=>b.d===0).map(b=>pFocus.jobs.find(j=>j.id===b.id).s))
  assert.equal(day0FocusSubjs.size,1,'focused mode should concentrate on 1 subject first')
+
+ // Late completion auto-reschedule with keepBudget preserves daily hour budget and shifts remaining slots to 12:00
+ const shifted=JSON.parse(vm.runInNewContext(`
+  ${base}
+  const p=generate('2026-12-20',4,${JSON.stringify(courses)})
+  const beforeSum=p.plan.filter(x=>x.d===0).reduce((s,b)=>s+b.m,0)
+  const b0=p.plan.find(x=>x.d===0)
+  b0.done=true
+  p.rules[0]={start:720,end:1340,style:'carry',keepBudget:true}
+  schedule(p,0)
+  JSON.stringify({beforeSum,plan:p.plan})
+ `))
+ const day0After=shifted.plan.filter(b=>b.d===0)
+ const unfinishedDay0=day0After.filter(b=>!b.done)
+ assert.ok(unfinishedDay0.length>0)
+ assert.ok(unfinishedDay0.every(b=>b.t>=720),'remaining unfinished tasks should start at or after 12:00')
+ assert.equal(day0After.reduce((s,b)=>s+b.m,0),shifted.beforeSum,'keepBudget must preserve original daily total without overstuffing')
 })
 
 test('server serves lazy OCR assets with immutable cache and safe CSP',async t=>{

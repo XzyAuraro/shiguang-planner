@@ -55,6 +55,9 @@
 dialog.course-sheet{width:min(520px,94vw)}
 dialog.course-sheet .body{gap:16px}
 .cs-section{display:grid;gap:12px;padding:14px 16px;border-radius:14px;background:#f7faf8;border:1px solid #e4ede7}
+.cs-section label{min-width:0;overflow:hidden}
+.cs-section input,.cs-section select{display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box;-webkit-appearance:none;appearance:none}
+.cs-section select{-webkit-appearance:auto;appearance:auto}
 .cs-sec-title{font-size:12.5px;font-weight:650;color:#2b6951;letter-spacing:.3px}
 .cs-stepper{display:flex;align-items:center;gap:6px}
 .cs-stepper input{text-align:center;font-weight:600}

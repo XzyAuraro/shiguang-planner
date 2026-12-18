@@ -179,7 +179,7 @@ function customSchedule(v,from){
   }
 
   const base=Math.max(0,v.meta.hours*60-sum(retained.filter(b=>b.d===d)))
-  let capacity=v.rules[d]?Infinity:base
+  let capacity=v.rules[d]&&!v.rules[d].keepBudget?Infinity:base
   const stop=r.style==='extend'?1430:r.end
   let lastSubj=null
   let focusSubj=null

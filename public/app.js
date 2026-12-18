@@ -445,14 +445,37 @@ function action(s){
  case 'record':record(n);break
  case 'catch':catchup();break
  case 'add':case 'edit':edit(n);break
- case 'tick':
+ case 'tick':{
+ let rescheduledAt=''
  if(b.logged){
  v.plan.splice(n,1)
  if(j.id.startsWith('u')&&j.m===b.m&&j.recordOnly)v.jobs.splice(v.jobs.indexOf(j),1)
  else if(b.extra)j.m-=b.extra
  schedule(v,day)
- }else b.done=!b.done
- commit(v,b.logged?'记录已撤销':b.done?'已完成 · '+dur(b.m):'已标为未完成');break
+ }else{
+ b.done=!b.done
+ if(b.done&&day===today()){
+  const now=new Date()
+  const nowMin=now.getHours()*60+now.getMinutes()
+  const nowSlot=Math.min(1430,Math.ceil(nowMin/5)*5)
+  const restToday=v.plan.filter(x=>x.d===day&&!x.done)
+  const behind=restToday.some(x=>x.t<nowSlot-5)
+  if(nowSlot>b.t+b.m+10&&behind){
+   const r=rule(v,day)
+   const stop=r.style==='extend'?1430:r.end
+   if(nowSlot+15<=stop){
+    v.rules[day]={...r,start:Math.max(r.start,nowSlot),keepBudget:v.rules[day]?!!v.rules[day].keepBudget:true}
+    schedule(v,day)
+    rescheduledAt=clock(nowSlot)
+   }else if(day<v.meta.last){
+    v.plan=v.plan.filter(x=>x.d!==day||x.done)
+    schedule(v,day+1)
+    rescheduledAt='明天'
+   }
+  }
+ }
+ }
+ commit(v,b.logged?'记录已撤销':b.done?(rescheduledAt?`已完成 · ${dur(b.m)}，剩余任务已按 ${rescheduledAt} 自动重排`:'已完成 · '+dur(b.m)):'已标为未完成');break}
  case 'later':
  j.d=day+1
  if(v.exams.some(e=>e.s===j.s&&e.d<=day)){openBox('无法顺延',hint('这门课已到考试日。请缩短任务，或在当天调整开始时间。'));break}

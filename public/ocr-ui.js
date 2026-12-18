@@ -157,8 +157,26 @@
       check: 'm5 12 4 4 10-10',
       zoom: 'M11 19a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm10 2-4.35-4.35M11 8v6M8 11h6',
       refresh: 'M3 12a9 9 0 0 1 15.5-6.3L21 8m0-5v5h-5M21 12a9 9 0 0 1-15.5 6.3L3 16m0 5v-5h5',
+      pen: 'm16 4 4 4M4 16 17 3q1-1 2 0l2 2q1 1 0 2L8 20l-5 1z',
     };
     return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="${map[name] || ''}"/></svg>`;
+  }
+
+  function formatCompactMeta(item) {
+    const parts = [];
+    if (item.examDate && /^\d{4}-\d{2}-\d{2}$/.test(item.examDate)) {
+      const [y, m, d] = item.examDate.split('-');
+      parts.push(`${Number(m)}月${Number(d)}日`);
+    } else {
+      parts.push('待填日期');
+    }
+    if (item.startTime) {
+      parts.push(item.endTime ? `${item.startTime}–${item.endTime}` : item.startTime);
+    }
+    if (item.location) parts.push(item.location);
+    if (item.mode) parts.push(item.mode);
+    if (item.note) parts.push(item.note);
+    return parts.join(' · ');
   }
 
   function openScreenshotStudio(opts = {}) {
@@ -174,17 +192,25 @@
     const session = {
       images: [],
       items: [],
+      expandedIds: new Set(),
       processing: false,
       progress: { pct: 0, detail: '' },
       bannerError: '',
       previewImageId: '',
       showPreview: false,
       zoomed: false,
-      filter: 'all', // 'all' | 'issues'
+      filter: 'all',
       closed: false,
     };
 
     let processingLoopRunning = false;
+
+    checkAiAvailable().then((ok) => {
+      if (ok && !session.closed) {
+        const badge = modal.querySelector('.ocr-privacy');
+        if (badge) badge.innerHTML = `${svgIcon('shield', 13)}本地识字 + AI 整理`;
+      }
+    });
 
     function reevaluate() {
       session.items = root.ExamParser.evaluateItems(session.items, {
@@ -314,7 +340,6 @@
             next.rawText = parsed.rawText || '';
             let finalExams = parsed.exams;
 
-            // If DeepSeek is configured on server, refine anonymized OCR text with LLM semantic parsing for near-100% layout compatibility!
             if (next.rawText && await checkAiAvailable()) {
               try {
                 session.progress = { pct: 95, detail: '正在请 DeepSeek 智能整理科目与时间…' };
@@ -343,7 +368,7 @@
                   });
                 }
               } catch {
-                // Gracefully keep local parser output if AI request fails or times out.
+                // Keep local parser output gracefully if AI request fails.
               }
             }
 
@@ -449,15 +474,15 @@
     function rowIssueClasses(item) {
       const hasErr = item.selected && item.issues.some(i => i.level === 'error');
       const hasWarn = item.selected && item.issues.some(i => i.level === 'warn');
-      return (item.selected ? '' : ' unchecked') + (hasErr ? ' has-err' : hasWarn ? ' has-warn' : '');
+      const isExp = session.expandedIds.has(item.id);
+      return (item.selected ? '' : ' unchecked') + (hasErr ? ' has-err' : hasWarn ? ' has-warn' : '') + (isExp ? ' expanded' : '');
     }
 
     function renderRowBadges(item) {
       const tags = [];
-      if (item.duration) {
-        tags.push(`<span class="ocr-pill info">${item.duration} 分钟</span>`);
-      }
       for (const iss of item.issues) {
+        // Keep compact list super clean: omit soft optional missing_time pill unless expanded
+        if (iss.code === 'missing_time' && !session.expandedIds.has(item.id)) continue;
         tags.push(`<span class="ocr-pill ${iss.level === 'error' ? 'err' : 'warn'}">${esc(iss.label)}</span>`);
       }
       return tags.join('');
@@ -467,16 +492,12 @@
       if (!itemId) return;
       const targetItem = session.items.find(x => x.id === itemId);
       if (!targetItem) return;
+      session.expandedIds.add(itemId);
       if (session.filter === 'issues' && !isProblemItem(targetItem)) {
         session.filter = 'all';
-        renderModal();
       }
-      let rowEl = modal.querySelector(`.ocr-row[data-id="${CSS.escape(itemId)}"]`);
-      if (!rowEl) {
-        session.filter = 'all';
-        renderModal();
-        rowEl = modal.querySelector(`.ocr-row[data-id="${CSS.escape(itemId)}"]`);
-      }
+      renderModal();
+      const rowEl = modal.querySelector(`.ocr-row[data-id="${CSS.escape(itemId)}"]`);
       if (!rowEl) return;
       rowEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
       rowEl.classList.remove('ocr-flash');
@@ -484,7 +505,7 @@
       rowEl.classList.add('ocr-flash');
       if (field) {
         const inp = rowEl.querySelector(`[data-f="${field}"]`);
-        if (inp) setTimeout(() => inp.focus(), 220);
+        if (inp) setTimeout(() => inp.focus(), 200);
       }
     }
 
@@ -494,11 +515,11 @@
       for (const it of session.items) {
         if (it.selected && it.isExtraDuplicate) {
           it.selected = false;
+          session.expandedIds.delete(it.id);
           unchecked++;
         }
       }
       if (unchecked === 0) {
-        // Fallback: keep first occurrence of each normalized name
         const existingSet = new Set(getExistingNames().map(root.ExamParser.normalizeKey).filter(Boolean));
         const seen = new Set();
         for (const it of session.items) {
@@ -507,6 +528,7 @@
           if (!k) continue;
           if (seen.has(k) || existingSet.has(k)) {
             it.selected = false;
+            session.expandedIds.delete(it.id);
             unchecked++;
           } else {
             seen.add(k);
@@ -563,6 +585,13 @@
         if (!rowEl) continue;
         rowEl.className = 'ocr-row' + rowIssueClasses(item);
 
+        const titleEl = rowEl.querySelector('.ocr-compact-title');
+        if (titleEl) titleEl.textContent = item.name || '未命名科目';
+        const metaEl = rowEl.querySelector('.ocr-compact-meta');
+        if (metaEl) metaEl.textContent = formatCompactMeta(item);
+        const tagsEl = rowEl.querySelector('.ocr-row-tags');
+        if (tagsEl) tagsEl.innerHTML = renderRowBadges(item);
+
         const nameInput = rowEl.querySelector('[data-f="name"]');
         const dateInput = rowEl.querySelector('[data-f="examDate"]');
         const startInput = rowEl.querySelector('[data-f="startTime"]');
@@ -583,21 +612,18 @@
         if (endInput) {
           endInput.classList.toggle('field-warn', item.selected && item.issues.some(i => i.code === 'invalid_end_time'));
         }
-
-        const tagsEl = rowEl.querySelector('.ocr-row-tags');
-        if (tagsEl) tagsEl.innerHTML = renderRowBadges(item);
       }
       refreshSummaryAndFooter();
     }
 
     function refreshSummaryAndFooter() {
       const { selected, blocking, hasDup, hasSameNameDiffTime, problemCount } = getValidationState();
-      const warnCount = session.items.filter(x => x.selected && x.issues.some(i => i.level === 'warn')).length;
+      const warnCount = session.items.filter(x => x.selected && x.issues.some(i => i.level === 'warn' && i.code !== 'missing_time')).length;
 
       const summaryEl = modal.querySelector('.ocr-summary');
       if (summaryEl) {
         summaryEl.innerHTML =
-          `<span>共 <b>${session.items.length}</b> 门 · 已选 <b>${selected.length}</b> 门</span>` +
+          `<span>识别到 <b>${session.items.length}</b> 门 · 已选 <b>${selected.length}</b> 门</span>` +
           (problemCount ? `<button type="button" class="ocr-filter-chip ${session.filter === 'issues' ? 'active' : ''}" data-ocr="toggleFilter">${session.filter === 'issues' ? '显示全部' : `仅看重复/待修正 (${problemCount})`}</button>` : '') +
           (!problemCount && warnCount ? `<span class="ocr-pill warn">${warnCount} 项建议核对</span>` : '');
       }
@@ -691,7 +717,7 @@
               <span class="ocr-progress-pct">${Math.round(session.progress.pct)}%</span>
             </div>
             <div class="ocr-progress-track"><div class="ocr-progress-fill" style="width:${Math.max(4, Math.min(100, session.progress.pct))}%"></div></div>
-            <div class="ocr-progress-sub">全程在本地浏览器运行，学号与姓名不会上传服务器；首次加载模型后将自动缓存在本机。</div>
+            <div class="ocr-progress-sub">图片仅在本地识别文字，不会上传原图；首次加载模型后自动缓存在本机。</div>
           </div>`
         : '';
 
@@ -727,6 +753,7 @@
         : '';
 
       const rowsHtml = visibleItems.map((item) => {
+        const isExp = session.expandedIds.has(item.id);
         const nameErr = item.selected && item.issues.some(i => i.code === 'missing_name' || i.code === 'duplicate_exact' || i.code === 'duplicate_name');
         const nameWarn = item.selected && item.issues.some(i => i.code === 'low_confidence' || i.code === 'duplicate_existing');
         const dateErr = item.selected && item.issues.some(i => i.code === 'missing_date');
@@ -736,43 +763,59 @@
         const endWarn = item.selected && item.issues.some(i => i.code === 'invalid_end_time');
         const modeOpts = MODES.map(m => `<option value="${esc(m)}" ${item.mode === m ? 'selected' : ''}>${m || '形式'}</option>`).join('');
 
+        const drawerHtml = isExp
+          ? `<div class="ocr-edit-drawer">
+              <div class="ocr-edit-grid">
+                <label class="ocr-field ocr-f-name">
+                  <span>科目名称</span>
+                  <input type="text" maxlength="40" placeholder="填写科目名称" data-f="name" value="${esc(item.name)}" class="${nameErr ? 'field-err' : nameWarn ? 'field-warn' : ''}">
+                </label>
+                <label class="ocr-field ocr-f-date">
+                  <span>考试日期</span>
+                  <input type="date" data-f="examDate" value="${esc(item.examDate)}" class="${dateErr ? 'field-err' : dateWarn ? 'field-warn' : ''}">
+                </label>
+                <label class="ocr-field ocr-f-start">
+                  <span>开始时间</span>
+                  <input type="time" data-f="startTime" value="${esc(item.startTime)}" class="${startErr ? 'field-err' : startWarn ? 'field-warn' : ''}">
+                </label>
+                <label class="ocr-field ocr-f-end">
+                  <span>结束时间</span>
+                  <input type="time" data-f="endTime" value="${esc(item.endTime)}" class="${endWarn ? 'field-warn' : ''}">
+                </label>
+                <label class="ocr-field ocr-f-loc">
+                  <span>考场地点（选填）</span>
+                  <input type="text" maxlength="36" placeholder="如：综合楼C座 C206" data-f="location" value="${esc(item.location)}">
+                </label>
+                <label class="ocr-field ocr-f-mode">
+                  <span>形式</span>
+                  <select data-f="mode" aria-label="考试形式">${modeOpts}</select>
+                </label>
+                <label class="ocr-field ocr-f-note">
+                  <span>备注 / 座位号（选填）</span>
+                  <input type="text" maxlength="40" placeholder="如：座位号 23" data-f="note" value="${esc(item.note)}">
+                </label>
+              </div>
+            </div>`
+          : '';
+
         return `<div class="ocr-row${rowIssueClasses(item)}" data-id="${esc(item.id)}">
-          <div class="ocr-row-grid">
+          <div class="ocr-compact-line">
             <div class="ocr-check-wrap">
               <input type="checkbox" class="ocr-check" data-f="selected" aria-label="导入 ${esc(item.name || '此考试')}" ${item.selected ? 'checked' : ''}>
             </div>
-            <label class="ocr-cell ocr-cell-name">
-              <span class="ocr-cell-label">科目名称</span>
-              <input type="text" maxlength="40" placeholder="填写科目名称" data-f="name" value="${esc(item.name)}" class="${nameErr ? 'field-err' : nameWarn ? 'field-warn' : ''}">
-            </label>
-            <label class="ocr-cell ocr-cell-date">
-              <span class="ocr-cell-label">考试日期</span>
-              <input type="date" data-f="examDate" value="${esc(item.examDate)}" class="${dateErr ? 'field-err' : dateWarn ? 'field-warn' : ''}">
-            </label>
-            <label class="ocr-cell ocr-cell-start">
-              <span class="ocr-cell-label">开始</span>
-              <input type="time" data-f="startTime" value="${esc(item.startTime)}" class="${startErr ? 'field-err' : startWarn ? 'field-warn' : ''}">
-            </label>
-            <label class="ocr-cell ocr-cell-end">
-              <span class="ocr-cell-label">结束</span>
-              <input type="time" data-f="endTime" value="${esc(item.endTime)}" class="${endWarn ? 'field-warn' : ''}">
-            </label>
-            <div class="ocr-cell ocr-cell-extra">
-              <span class="ocr-cell-label">地点与形式</span>
-              <div class="ocr-extra-cell">
-                <input type="text" maxlength="36" placeholder="考场/地点（选填）" data-f="location" value="${esc(item.location)}">
-                <select data-f="mode" aria-label="考试形式">${modeOpts}</select>
+            <button type="button" class="ocr-compact-main" data-ocr="toggleRow:${esc(item.id)}" aria-expanded="${isExp}">
+              <div class="ocr-compact-top">
+                <strong class="ocr-compact-title">${esc(item.name || '未命名科目')}</strong>
+                <div class="ocr-row-tags">${renderRowBadges(item)}</div>
               </div>
-            </div>
-            <button type="button" class="icon ocr-cell-del" data-ocr="delRow:${esc(item.id)}" aria-label="删除此行" title="删除">${svgIcon('trash', 16)}</button>
-          </div>
-          <div class="ocr-row-meta">
-            <div class="ocr-row-tags">${renderRowBadges(item)}</div>
-            <div class="ocr-note-inline">
-              <span>备注</span>
-              <input type="text" maxlength="40" placeholder="座位号等" data-f="note" value="${esc(item.note)}">
+              <div class="ocr-compact-meta">${esc(formatCompactMeta(item))}</div>
+            </button>
+            <div class="ocr-compact-ops">
+              <button type="button" class="ocr-edit-toggle" data-ocr="toggleRow:${esc(item.id)}">${isExp ? '收起' : '修改'}</button>
+              <button type="button" class="icon ocr-del-btn" data-ocr="delRow:${esc(item.id)}" aria-label="删除此行" title="删除">${svgIcon('trash', 15)}</button>
             </div>
           </div>
+          ${drawerHtml}
         </div>`;
       }).join('');
 
@@ -785,17 +828,13 @@
             </div>
           </div>
           ${visibleItems.length > 0
-            ? `<div class="ocr-list">
-                <div class="ocr-table-head">
-                  <span></span><span>科目名称</span><span>考试日期</span><span>开始时间</span><span>结束时间</span><span>考场地点 / 形式</span><span></span>
-                </div>
-                ${rowsHtml}
-              </div>`
+            ? `<div class="ocr-list">${rowsHtml}</div>
+               <p class="ocr-compact-tip">核对科目与时间无误即可直接导入；点任意条目可临时微调，导入后也可在科目卡片里继续编辑。</p>`
             : (!session.processing ? `<p class="hint">还没有待导入的考试条目。你可以继续上传截图，或点击上方「补充科目」。</p>` : '')}`
         : '';
 
       const rawSection = allRawText
-        ? `<details class="ocr-raw"><summary>查看本地 OCR 识别出的原始文字（用于核对）</summary><pre>${esc(allRawText)}</pre></details>`
+        ? `<details class="ocr-raw"><summary>查看识别出的原始文字</summary><pre>${esc(allRawText)}</pre></details>`
         : '';
 
       modal.classList.add('ocr-dialog');
@@ -803,7 +842,7 @@
         `<div class="head">
           <div class="ocr-head-title">
             <h2>${svgIcon('image', 19)}上传考试截图</h2>
-            <span class="ocr-privacy">${svgIcon('shield', 13)}本地识别</span>
+            <span class="ocr-privacy">${svgIcon('shield', 13)}${aiStatusCache ? '本地识字 + AI 整理' : '本地识别'}</span>
           </div>
           <button type="button" class="icon" data-a="close" aria-label="关闭" title="关闭">${svgIcon('close', 18)}</button>
         </div>
@@ -870,16 +909,14 @@
         if (!trigger || trigger.disabled) return;
         const val = trigger.dataset.ocr;
 
-        if (val === 'pick') {
-          fileInput?.click();
-          return;
-        }
+        if (val === 'pick') { fileInput?.click(); return; }
         if (val === 'reselect') {
           for (const im of session.images) {
             try { URL.revokeObjectURL(im.url); } catch {}
           }
           session.images = [];
           session.items = [];
+          session.expandedIds.clear();
           session.previewImageId = '';
           session.showPreview = false;
           session.filter = 'all';
@@ -888,24 +925,14 @@
           modal.querySelector('#ocrFileInput')?.click();
           return;
         }
-        if (val === 'fallbackTable') {
-          modal.close();
-          onFallbackTable();
-          return;
-        }
-        if (val === 'togglePreview') {
-          session.showPreview = !session.showPreview;
-          session.zoomed = false;
-          renderModal();
-          return;
-        }
-        if (val === 'toggleFilter') {
-          session.filter = session.filter === 'issues' ? 'all' : 'issues';
-          renderModal();
-          return;
-        }
-        if (val === 'zoom') {
-          session.zoomed = !session.zoomed;
+        if (val === 'fallbackTable') { modal.close(); onFallbackTable(); return; }
+        if (val === 'togglePreview') { session.showPreview = !session.showPreview; session.zoomed = false; renderModal(); return; }
+        if (val === 'toggleFilter') { session.filter = session.filter === 'issues' ? 'all' : 'issues'; renderModal(); return; }
+        if (val === 'zoom') { session.zoomed = !session.zoomed; renderModal(); return; }
+        if (val.startsWith('toggleRow:')) {
+          const id = val.slice('toggleRow:'.length);
+          if (session.expandedIds.has(id)) session.expandedIds.delete(id);
+          else session.expandedIds.add(id);
           renderModal();
           return;
         }
@@ -951,24 +978,18 @@
             yearInferred: false,
             confidence: 1,
           });
-          renderModal();
           locateItem(newId, 'name');
           return;
         }
         if (val.startsWith('delRow:')) {
           const id = val.slice('delRow:'.length);
           session.items = session.items.filter(it => it.id !== id);
+          session.expandedIds.delete(id);
           renderModal();
           return;
         }
-        if (val === 'dedup') {
-          dedupCheckedItems();
-          return;
-        }
-        if (val === 'renameDups') {
-          renameDuplicateItems();
-          return;
-        }
+        if (val === 'dedup') { dedupCheckedItems(); return; }
+        if (val === 'renameDups') { renameDuplicateItems(); return; }
         if (val.startsWith('locate:')) {
           const [, id, field] = val.split(':');
           locateItem(id, field);
