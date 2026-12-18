@@ -1,0 +1,52 @@
+.startHero{min-height:175px}
+.startHero h1{font-size:32px;margin:10px 0 7px}
+.onboard{margin-top:22px;padding:26px 30px}
+.setupTitle,.setupTitle h2,.availability,.endSetup{display:flex;align-items:center}
+.setupTitle{justify-content:space-between;gap:10px;margin-bottom:6px}
+.setupTitle h2{gap:9px}.setupTitle svg{color:var(--green)}
+.setupTitle .actions{gap:22px}
+.course{position:relative;display:grid;grid-template-columns:1.65fr 1.25fr 1fr .9fr 1fr 1fr 34px;gap:14px;align-items:end;margin-top:20px;padding-top:20px;border-top:1px solid var(--line)}
+.course label,.availability label{display:block;font-weight:500;color:#445a50}
+.course input,.course select,.availability input{margin-top:7px;color:var(--ink);min-width:0;max-width:100%}
+.course small{color:var(--muted);font-size:11px}
+.course .icon{margin-bottom:5px}
+.newCourse{margin:14px 0 20px}
+.newCourse button{font-size:14px;gap:6px}
+.availability{gap:24px;background:#f4f8f4;border:1px solid #e3ebe4;border-radius:14px;padding:18px 22px}
+.availability label{width:180px;flex:none}
+.availability .hint{max-width:410px;margin-left:10px}
+.endSetup{margin-top:23px;justify-content:space-between}
+.endSetup .primary{padding:11px 20px}
+#setupErr{margin-top:14px}
+#paste{font:inherit;color:var(--ink);resize:vertical;border:1px solid #d7e1da;border-radius:10px;padding:12px;max-width:100%}
+.desc strong,.hint{overflow-wrap:anywhere}
+@media(max-width:980px){
+.course{grid-template-columns:repeat(3,minmax(0,1fr));padding-right:37px}
+.course button{position:absolute;top:22px;right:0}
+.availability{gap:12px;flex-wrap:wrap}
+.availability .hint{max-width:none;margin:0;flex-basis:100%}
+}
+@media(max-width:680px){
+ .onboard{margin-top:14px;padding:17px 15px}
+ .setupTitle{flex-wrap:wrap}
+ .setupTitle h2{font-size:17px}
+ .setupTitle .actions{gap:10px}
+ .setupTitle .actions svg,.setupTitle h2 svg{display:none}
+ .startHero h1{font-size:24px;margin-top:5px}
+ .course{grid-template-columns:repeat(2,minmax(0,1fr));padding:16px 0 0;gap:13px 10px;margin-top:15px}
+ .course label:first-child{grid-column:1 / -1;padding-right:42px}
+ .course .icon{top:44px}
+ .course label:nth-child(6){grid-column:1 / -1}
+ .onboard input,.onboard select{font-size:16px;width:100%;min-width:0;appearance:none;padding-inline:8px}
+ .onboard select{appearance:auto}
+ .availability{display:grid;grid-template-columns:1.2fr 1fr;padding:14px 10px;gap:12px 9px}
+ .availability label{width:auto;font-size:13px}
+ .availability .hint{grid-column:1 / -1;font-size:12px}
+ .endSetup{margin-top:15px}
+ .endSetup .primary{padding:10px 13px}
+ .newCourse{margin:10px 0}
+ .startHero p{font-size:12px}
+}
+
+nav:empty{display:none}
+@media(max-width:680px){header .wrap:has(nav:empty){padding-bottom:10px}}
