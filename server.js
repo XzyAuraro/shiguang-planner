@@ -155,30 +155,46 @@ const deepseekKey=()=>String(process.env.DEEPSEEK_API_KEY||'').trim()
 const deepseekBase=()=>String(process.env.DEEPSEEK_BASE_URL||'https://api.deepseek.com').replace(/\/+$/,'')
 const deepseekModel=()=>String(process.env.DEEPSEEK_MODEL||'deepseek-chat').trim()
 
-async function callDeepSeek(messages,{temperature=0.3,maxTokens=900}={}){
+async function callDeepSeek(messages,{temperature=0.3,maxTokens=900,allowPlainReply=false}={}){
  const key=deepseekKey()
  if(!key)return null
- const res=await fetch(deepseekBase()+'/chat/completions',{
-  method:'POST',
-  headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
-  body:JSON.stringify({
-   model:deepseekModel(),
-   messages,
-   temperature,
-   max_tokens:maxTokens,
-   response_format:{type:'json_object'}
-  }),
-  signal:AbortSignal.timeout(28000)
- })
- if(!res.ok){
-  const code=res.status
-  throw Object.assign(Error('AI 服务暂时不可用（HTTP '+code+'）'),{status:code===401?502:503})
+ let lastErr
+ for(let attempt=0;attempt<2;attempt++){
+  try{
+   const res=await fetch(deepseekBase()+'/chat/completions',{
+    method:'POST',
+    headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
+    body:JSON.stringify({
+     model:deepseekModel(),
+     messages,
+     temperature,
+     max_tokens:maxTokens,
+     response_format:{type:'json_object'}
+    }),
+    signal:AbortSignal.timeout(28000)
+   })
+   if(!res.ok){
+    const code=res.status
+    if((code===429||code>=500)&&attempt===0){await new Promise(r=>setTimeout(r,600));continue}
+    throw Object.assign(Error('AI 服务暂时不可用（HTTP '+code+'）'),{status:code===401?502:503})
+   }
+   const data=await res.json()
+   const content=String(data?.choices?.[0]?.message?.content||'').trim()
+   const jsonMatch=content.match(/\{[\s\S]*\}/)
+   if(jsonMatch){
+    try{return JSON.parse(jsonMatch[0])}catch{}
+   }
+   if(allowPlainReply&&content){
+    return {reply:content.replace(/^["'`]+|["'`]+$/g,'').slice(0,260),apply:false,changes:{}}
+   }
+   throw Error('AI 返回格式异常')
+  }catch(err){
+   lastErr=err
+   if(attempt===0&&err.name!=='AbortError'&&!err.status){await new Promise(r=>setTimeout(r,500));continue}
+   throw lastErr
+  }
  }
- const data=await res.json()
- const content=data?.choices?.[0]?.message?.content||''
- const jsonMatch=content.match(/\{[\s\S]*\}/)
- if(!jsonMatch)throw Error('AI 返回格式异常')
- return JSON.parse(jsonMatch[0])
+ throw lastErr
 }
 
 function parseLocalSpriteIntent(message,context={}){
@@ -322,7 +338,10 @@ app.post('/api/ai/chat',aiLimit,async(req,res)=>{
  if(!deepseekKey())return res.json(parseLocalSpriteIntent(message,context||{}))
 
  const safeHistory=Array.isArray(history)
-  ?history.slice(-8).filter(m=>m&&(m.role==='user'||m.role==='assistant')&&typeof m.content==='string').map(m=>({role:m.role,content:m.content.slice(0,500)}))
+  ?history.slice(-8).filter(m=>m&&(m.role==='user'||m.role==='assistant')&&typeof m.content==='string').map(m=>({
+   role:m.role,
+   content:m.role==='assistant'?JSON.stringify({reply:m.content.slice(0,300),apply:false,changes:{}}):m.content.slice(0,500)
+  }))
   :[]
  const ctxSummary=JSON.stringify({
   mode:context?.building?'creating_plan':'active_plan',
@@ -357,7 +376,7 @@ app.post('/api/ai/chat',aiLimit,async(req,res)=>{
 3. 当前用户计划上下文：${ctxSummary}`
 
  try{
-  const out=await callDeepSeek([{role:'system',content:sys},...safeHistory,{role:'user',content:message.trim()}],{temperature:0.35,maxTokens:700})
+  const out=await callDeepSeek([{role:'system',content:sys},...safeHistory,{role:'user',content:message.trim()}],{temperature:0.35,maxTokens:700,allowPlainReply:true})
   res.json({
    reply:typeof out?.reply==='string'&&out.reply.trim()?out.reply.trim():'好呀，已经记下你的想法啦～',
    apply:!!out?.apply,
