@@ -278,18 +278,20 @@
   function isNoiseText(text) {
     const t = toHalfWidth(text).trim();
     if (!t) return true;
-    // Pure small row numbers like "1", "2", "12"
+    // Pure row numbers or watermark numeric fragments (e.g. "1", "202", "20261", "20270106", "20261214160127")
     if (/^\d{1,2}\.?$/.test(t)) return true;
-    // Student ID / long numeric codes (7+ digits)
-    if (/^\d{7,}$/.test(t)) return true;
+    if (/^\d{3,}$/.test(t)) return true;
     // Course codes like "MATH1001", "CS204", "08120010", "GE-102", "A010234"
     if (/^[A-Za-z]{1,6}[-_.]?\d{2,}[A-Za-z0-9\-_]*$/.test(t)) return true;
     if (/^\d{4,}[A-Za-z0-9\-_]*$/.test(t)) return true;
     // Credits / GPA
     if (/^\d(?:\.\d)?\s*学?分?$/.test(t)) return true;
+    // Browser address bar / URLs / domains
+    if (/(?:not\s*secure|https?:\/\/|\.edu\.cn|\.com|\.cn\b)/i.test(t)) return true;
     // Common UI chrome / metadata / labels
-    if (/^(?:必修|选修|限选|任选|公选|通识|专业必修|专业选修|公共必修|正常|正常考试|期末|期末考试|已安排|未开始|已完成|查看|详情|打印|导出|查询|返回|首页|我的考试|考试安排|考试日程|考试查询|全部学期|当前学期|准考证|待考|闭卷|开卷|半开卷|机考|笔试|5G|4G|Wi-?Fi|\d{1,3}%)$/i.test(t)) return true;
-    if (/^(?:学号|姓名|学院|专业|班级|年级|校区|当前用户|欢迎|共\s*\d+\s*[门条场]|第\s*\d+\s*页|合计|总计|打印时间|教务系统|教务处|学生端)/.test(t)) return true;
+    if (/^(?:必修|选修|限选|任选|公选|通识|专业必修|专业选修|公共必修|正常|正常考试|期末|期末考试|已安排|未开始|已完成|查看|详情|打印|导出|查询|返回|首页|我的考试|考试安排|考试日程|考试查询|考试时间轴|时间轴模式|日历模式|全部学期|当前学期|准考证|待考|闭卷|开卷|半开卷|机考|笔试|5G|4G|Wi-?Fi|\d{1,3}%)$/i.test(t)) return true;
+    if (/^(?:o\s*)?(?:考试时间轴|选择显示风格|时间轴模式|日历模式)/.test(t)) return true;
+    if (/^(?:学号|姓名|学院|专业|班级|年级|校区|当前用户|欢迎|共\s*\d+\s*[门条场]|第\s*\d+\s*页|合计|总计|打印时间|教务系统|教务处|学生端|考试名称|考试类型|考试批次|准考证号|考试提示信息|考试说明)/.test(t)) return true;
     if (/^20\d{2}\s*[-—–~/]\s*20\d{2}/.test(t) && /学年|学期/.test(t)) return true;
     if (/^(?:第?\d{1,2}周)?\s*(?:星期|周)[一二三四五六日天]$/.test(t)) return true;
     if (/^(?:座位号?|座号)\s*[:：]?\s*\d{1,3}号?$/.test(t)) return true;
@@ -323,14 +325,16 @@
     s = s.replace(/^(?:课程名称|课程名|考试科目|科目名称|科目|课程)\s*[:：]\s*/, '');
     // Remove leading index like "1." or "01 "
     s = s.replace(/^\d{1,2}[.、)\s]+(?=[\u4e00-\u9fa5A-Za-z])/, '');
-    // Remove leading course code brackets/tokens like "[010234]", "(MATH101)", "CS204 "
-    s = s.replace(/^(?:\[[A-Za-z0-9\-_.]+\]|\([A-Za-z0-9\-_.]{4,}\)|[A-Za-z]{1,6}[-_.]?\d{3,}[A-Za-z0-9\-_]*|\d{5,}[A-Za-z0-9\-_]*)\s*[-_:：]?\s*/, '');
-    // Remove trailing course code in brackets like "高等数学[MATH101]"
+    // Remove leading full or partial course code in brackets/parens (e.g. "(107447030-89)", "0-89)", ")", "[MATH101]")
+    s = s.replace(/^(?:\[[A-Za-z0-9\-_.\s]*\]|\([A-Za-z0-9\-_.\s]{0,20}\)|[A-Za-z0-9\-_.\s]{0,16}[)\]]|[A-Za-z]{1,6}[-_.]?\d{3,}[A-Za-z0-9\-_]*|\d{5,}[A-Za-z0-9\-_]*)\s*[-_:：]?\s*/, '');
+    // Remove trailing course code in brackets like "高等数学[MATH101]" or empty parens "()" left by faint Roman numerals
     s = s.replace(/\s*\[[A-Za-z0-9\-_.]{3,}\]\s*$/, '');
+    s = s.replace(/\(\s*\)\s*$/, '');
     // Remove exam mode/status badges attached to course title
     s = stripMode(s);
-    // Remove trailing credit/type tags
+    // Remove trailing credit/type tags or stray colon
     s = s.replace(/\s*(?:\d(?:\.\d)?\s*学分|必修|选修|限选|已安排|待考试?)\s*$/g, '');
+    s = s.replace(/^[:：.\-—\s]+|[:：\s]+$/g, '');
     return cleanSafeText(s, 40);
   }
 
@@ -344,6 +348,8 @@
       seat = '座位号 ' + sm[1].replace(/号$/, '');
       s = s.replace(sm[0], ' ');
     }
+    // Strip diagonal watermark numeric fragments (e.g. "20261", "20261214160127")
+    s = s.replace(/(?:^|\s)\d{5,}(?=\s|$)/g, ' ');
     return { location: cleanSafeText(s, 36), seat };
   }
 
@@ -750,7 +756,8 @@
       const isTimeLabel = /^(?:考试时间|考试日期|开考时间|考试场次|时间|日期)\s*[:：]/.test(txt);
       const isCourseLabel = /^(?:课程名称|课程名|考试科目|科目名称|科目|课程)\s*[:：]/.test(txt);
       const isSeatLine = /(?:座位号?|座号)\s*[:：]?\s*\d{1,3}/.test(txt);
-      const isNoise = isNoiseText(txt) && !dateInfo && !timeInfo && !isLocLine && !isSeatLine;
+      const isMetaNoiseLine = /(?:^|\s)(?:考试名称|考试类型|考试批次|准考证号|考试提示信息|考试说明|选择显示风格|时间轴模式|日历模式|考试时间轴)\s*[:：]?/.test(txt);
+      const isNoise = (isMetaNoiseLine || isNoiseText(txt)) && !dateInfo && !timeInfo && !isLocLine && !isSeatLine;
 
       // Determine if this row is purely a date group header (e.g. "12月29日 星期二")
       let isDateHeader = false;
@@ -876,7 +883,10 @@
     for (let i = 0; i < annotated.length; i++) {
       const a = annotated[i];
       if (a.isDateHeader) continue;
-      if (a.dateInfo || (a.isTimeLabel && a.timeInfo)) {
+      const prevHasDateOnly = i > 0 && annotated[i - 1].dateInfo && !annotated[i - 1].timeInfo;
+      if (a.dateInfo) {
+        anchors.push(i);
+      } else if (a.isTimeLabel && a.timeInfo && !prevHasDateOnly) {
         anchors.push(i);
       } else if (a.timeInfo && !annotated[i - 1]?.dateInfo) {
         // Standalone time row (no date on previous row)
@@ -917,21 +927,32 @@
         }
       }
 
-      // Look backward (up to 3 rows, not crossing previous anchor or another card's location) for Course Title.
+      // Look backward (up to 4 rows, skipping noise like "考试名称: 期末考试", joining wrapped 2-line titles).
       if (!name) {
-        for (let p = idx - 1; p > prevAnchor && p >= idx - 3; p--) {
+        const titleParts = [];
+        for (let p = idx - 1; p > prevAnchor && p >= idx - 4; p--) {
           if (used.has(p)) break;
           const prev = annotated[p];
           if (prev.isLocLine || prev.isSeatLine) break;
-          if (prev.isNoise) continue;
+          if (prev.isNoise) {
+            // Stop once we have already collected part of the course title and hit a banner/watermark above it.
+            if (titleParts.length) break;
+            continue;
+          }
           if (prev.courseCand) {
-            name = prev.courseCand;
+            titleParts.unshift(prev.courseCand);
             mode = mode || prev.mode;
             confs.push(...prev.row.blocks.map(b => b.score));
             rawLines.unshift(prev.txt);
             used.add(p);
+            // Collect at most 2 wrapped title lines (e.g. long ideological/political course name + "概论")
+            if (titleParts.length >= 2) break;
+          } else if (titleParts.length) {
             break;
           }
+        }
+        if (titleParts.length) {
+          name = cleanSafeText(titleParts.join(''), 40);
         }
       }
 
@@ -1016,15 +1037,35 @@
   function evaluateItems(items, options = {}) {
     const baseDate = validIsoDate(options.baseDate) ? options.baseDate : new Date().toISOString().slice(0, 10);
     const existingNames = new Set((options.existingNames || []).map(normalizeKey).filter(Boolean));
-    const seenExact = new Set();
-    const seenNames = new Set();
 
-    return items.map((item) => {
+    // Pre-count checked items by normalized name & exact key so ALL conflicting checked rows are clearly marked
+    // and unchecking one row immediately resolves the conflict on the remaining row.
+    const checkedNameCount = new Map();
+    const checkedExactFirst = new Map();
+    const checkedNameFirst = new Map();
+
+    items.forEach((item, idx) => {
+      if (item.selected === false) return;
+      const nKey = normalizeKey(cleanSafeText(item.name || '', 40));
+      const examDate = (item.examDate || '').trim();
+      const startTime = (item.startTime || '').trim();
+      if (nKey) {
+        checkedNameCount.set(nKey, (checkedNameCount.get(nKey) || 0) + 1);
+        if (!checkedNameFirst.has(nKey)) checkedNameFirst.set(nKey, idx);
+      }
+      if (nKey && examDate) {
+        const exactKey = `${nKey}|${examDate}|${startTime}`;
+        if (!checkedExactFirst.has(exactKey)) checkedExactFirst.set(exactKey, idx);
+      }
+    });
+
+    return items.map((item, idx) => {
       const issues = [];
       const name = cleanSafeText(item.name || '', 40);
       const examDate = (item.examDate || '').trim();
       const startTime = (item.startTime || '').trim();
       const endTime = (item.endTime || '').trim();
+      const isChecked = item.selected !== false;
 
       if (!name) issues.push({ code: 'missing_name', level: 'error', label: '缺少科目名' });
       if (!examDate || !validIsoDate(examDate)) {
@@ -1063,19 +1104,34 @@
       const nKey = normalizeKey(name);
       const exactKey = nKey && examDate ? `${nKey}|${examDate}|${startTime}` : '';
       let isDuplicate = false;
-      if (exactKey && seenExact.has(exactKey)) {
-        isDuplicate = true;
-        issues.push({ code: 'duplicate_exact', level: 'warn', label: '与上方条目重复' });
-      } else if (nKey && seenNames.has(nKey)) {
-        isDuplicate = true;
-        issues.push({ code: 'duplicate_name', level: 'warn', label: '存在同名科目' });
-      } else if (nKey && existingNames.has(nKey)) {
-        isDuplicate = true;
-        issues.push({ code: 'duplicate_existing', level: 'warn', label: '表单中已有同名科目' });
-      }
+      let isExtraDuplicate = false;
 
-      if (exactKey) seenExact.add(exactKey);
-      if (nKey) seenNames.add(nKey);
+      if (isChecked) {
+        if (exactKey && checkedExactFirst.get(exactKey) !== idx) {
+          isDuplicate = true;
+          isExtraDuplicate = true;
+          issues.push({ code: 'duplicate_exact', level: 'error', label: '与上方条目重复' });
+        } else if (nKey && (checkedNameCount.get(nKey) || 0) > 1) {
+          isDuplicate = true;
+          isExtraDuplicate = checkedNameFirst.get(nKey) !== idx;
+          issues.push({
+            code: 'duplicate_name',
+            level: 'error',
+            label: isExtraDuplicate ? '同名重复（建议取消或改名）' : `有 ${checkedNameCount.get(nKey)} 条同名科目`,
+          });
+        } else if (nKey && existingNames.has(nKey)) {
+          isDuplicate = true;
+          isExtraDuplicate = true;
+          issues.push({ code: 'duplicate_existing', level: 'warn', label: '表单中已有同名科目' });
+        }
+      } else {
+        // Still show a gentle informational tag on unchecked duplicates so user knows why it was unchecked.
+        if (exactKey && checkedExactFirst.has(exactKey)) {
+          issues.push({ code: 'duplicate_exact', level: 'warn', label: '重复项（已取消）' });
+        } else if (nKey && existingNames.has(nKey)) {
+          issues.push({ code: 'duplicate_existing', level: 'warn', label: '表单已有（已取消）' });
+        }
+      }
 
       return {
         ...item,
@@ -1088,6 +1144,7 @@
         mode: cleanSafeText(item.mode || '', 12),
         note: cleanSafeText(item.note || '', 40),
         isDuplicate,
+        isExtraDuplicate,
         issues,
       };
     });
@@ -1156,14 +1213,16 @@
       ...ex,
     }));
 
-    const evaluated = evaluateItems(withSource, {
+    const evalOpts = {
       baseDate: parseOpts.baseDate,
       existingNames: options.existingNames || [],
-    }).map(item => ({
+    };
+    const initialEval = evaluateItems(withSource, evalOpts).map(item => ({
       ...item,
       // Auto-uncheck exact duplicates so user doesn't accidentally import the same exam twice.
       selected: !item.issues.some(i => i.code === 'duplicate_exact' || i.code === 'duplicate_existing'),
     }));
+    const evaluated = evaluateItems(initialEval, evalOpts);
 
     return { layout, exams: evaluated, rawText, termHint };
   }

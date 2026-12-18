@@ -242,6 +242,58 @@ test('date-header grouped mobile schedule and headerless cropped table parsing',
  assert.equal(h.exams[1].examDate,'2027-01-04')
 })
 
+test('timeline card layout skips exam type label, joins wrapped titles and strips watermarks',async()=>{
+ const P=await loadParser()
+ const blocks=[
+  blk('考试时间轴',40,70,180,96),
+  blk('2026-2027学年秋',40,120,200,145),
+  // Card 1: wrapped 2-line blue header + left timeline date + exam name noise + watermark
+  blk('）习近平新时代中国特色社会主义思想',90,175,375,198),
+  blk('20270106',12,205,72,226),
+  blk('概论',90,205,140,228),
+  blk('考试名称：期末考试',90,248,250,270),
+  blk('202612',310,248,370,270),
+  blk('考试时间：19周 2027-01-06 星期三 14:00-15:30',90,280,370,302),
+  blk('地点：江安 综合楼C座 C206',90,312,300,334),
+  blk('20261',325,312,375,334),
+  blk('座位号：23',90,342,185,364),
+  blk('准考证号：',90,370,180,390),
+  blk('202',340,395,375,415),
+  // Card 2
+  blk('）高等物理（II）',90,435,280,460),
+  blk('20270106',12,475,72,496),
+  blk('考试名称：期末考试',90,475,250,498),
+  blk('考试时间：19周 2027-01-06 星期三 19:00-21:00',90,508,370,530),
+  blk('地点：江安 综合楼C座 C107 20261',90,540,340,562),
+  blk('座位号：26',90,570,185,592),
+ ]
+ const res=P.parseOcrBlocks(blocks,{baseDate:'2026-12-18',imageWidth:390,imageHeight:844})
+ assert.equal(res.exams.length,2)
+ assert.equal(res.exams[0].name,'习近平新时代中国特色社会主义思想概论')
+ assert.equal(res.exams[0].examDate,'2027-01-06')
+ assert.equal(res.exams[0].startTime,'14:00')
+ assert.equal(res.exams[0].endTime,'15:30')
+ assert.equal(res.exams[0].duration,90)
+ assert.equal(res.exams[0].location,'江安 综合楼C座 C206')
+ assert.equal(res.exams[0].note,'座位号 23')
+ assert.equal(res.exams[1].name,'高等物理(II)')
+ assert.equal(res.exams[1].location,'江安 综合楼C座 C107')
+ assert.equal(res.exams[1].duration,120)
+
+ // Unchecking one of two duplicate-name items immediately clears the active conflict on the remaining item
+ const dupList=[
+  {id:'a',selected:true,name:'大学英语',examDate:'2027-01-06',startTime:'09:00',endTime:'11:00'},
+  {id:'b',selected:true,name:'大学英语',examDate:'2027-01-07',startTime:'14:00',endTime:'16:00'},
+ ]
+ const ev1=P.evaluateItems(dupList,{baseDate:'2026-12-18'})
+ assert.equal(ev1[0].isDuplicate,true)
+ assert.equal(ev1[1].isDuplicate,true)
+ assert.equal(ev1[1].isExtraDuplicate,true)
+ dupList[1].selected=false
+ const ev2=P.evaluateItems(dupList,{baseDate:'2026-12-18'})
+ assert.equal(ev2[0].isDuplicate,false)
+})
+
 test('server serves lazy OCR assets with immutable cache and safe CSP',async t=>{
  const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'0',DATABASE_URL:'',NODE_ENV:'test',RENDER:'',STUDY_DB:'memory://'},stdio:['ignore','pipe','inherit']})
  t.after(()=>{server.kill()})
