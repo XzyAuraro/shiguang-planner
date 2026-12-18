@@ -131,7 +131,8 @@ star:'m12 2 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z',coffee:'M3 9h14v6a5 5 0 0 1-5 
 more:'M5 12h.1M12 12h.1M19 12h.1',undo:'M3 4v7h7M3 11Q7 3 15 6t5 12Q17 22 10 20',
 list:'M9 6h12M9 12h12M9 18h12M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2',
 target:'M21 12a9 9 0 1 1-9-9m5 9a5 5 0 1 1-5-5m0 5 9-9m-4 4V3m0 4h4',
-save:'M4 4h13l4 4v12H3V4zM8 4v6h8V4M8 20v-6h8v6'}
+save:'M4 4h13l4 4v12H3V4zM8 4v6h8V4M8 20v-6h8v6',
+image:'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm1 11 4-4 3 3 4-5 3 6M8.5 9.5a1 1 0 1 0 0 .01'}
 function icon(n,k=18){return `<svg aria-hidden="true" width="${k}" height="${k}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="${n==='more'?3.5:1.8}"><path d="${paths[n]}"/></svg>`}
 function tile(s,n){let x=sub[s];return `<span class="tile" style="color:${x[2]};background:${x[3]}">${icon(n||x[1],22)}</span>`}
 function scenery(){
@@ -187,13 +188,17 @@ function progress(arr){
 function examRows(list,full=false){
  return `<div class="rows">${list.map(e=>{
  let diff=e.d-day
- return `<button data-a="${full?'exam:'+e.s:'day:'+e.d}" class="row">${tile(e.s)}<div class="desc"><strong>${sub[e.s][0]}${e.s==='h'?' · 开卷':''}</strong><span class="muted">${md(e.d)}${full?' '+week(e.d):''} · ${e.t==null?'时间待定':clock(e.t)}</span></div><span class="count">${diff>0?'还有 <b>'+diff+'</b> 天':diff===0?'当天考试':'已过 '+(-diff)+' 天'}</span>${full?icon('pen',16):''}</button>`
+ let modeTag=e.mode?' · '+esc(e.mode):e.s==='h'?' · 开卷':''
+ let locTag=e.location?' · '+esc(e.location):''
+ let noteTag=full&&e.note?' · '+esc(e.note):''
+ return `<button data-a="${full?'exam:'+e.s:'day:'+e.d}" class="row">${tile(e.s)}<div class="desc"><strong>${sub[e.s][0]}${modeTag}</strong><span class="muted">${md(e.d)}${full?' '+week(e.d):''} · ${e.t==null?'时间待定':clock(e.t)+(full?'–'+clock(e.t+e.m):'')}${locTag}${noteTag}</span></div><span class="count">${diff>0?'还有 <b>'+diff+'</b> 天':diff===0?'当天考试':'已过 '+(-diff)+' 天'}</span>${full?icon('pen',16):''}</button>`
  }).join('')}</div>`
 }
 function timeRow(b){
  let j=b.id?job(state,b.id):b, index=state.plan.indexOf(b),now=new Date(),ct=now.getHours()*60+now.getMinutes(),active=day===today()&&!b.done&&b.t<=ct&&ct<b.t+b.m&&!b.unknown
- let name=b.exam?sub[b.s][0]+'考试'+(b.s==='h'?'（开卷）':''):b.rest?b.n||'考后休息':title(j)
- let info=b.unknown?'时段暂留，点击设置时间':b.exam?'固定考试 · 预计 '+dur(b.m):dur(b.m)
+ let examMode=b.mode?'（'+b.mode+'）':b.s==='h'?'（开卷）':''
+ let name=b.exam?sub[b.s][0]+'考试'+examMode:b.rest?b.n||'考后休息':title(j)
+ let info=b.unknown?'时段暂留，点击设置时间':b.exam?'固定考试 · 预计 '+dur(b.m)+(b.location?' · '+b.location:''):dur(b.m)
  if(b.id&&b.m<j.m)info+=' · 分段'
  if(b.d>j.d)info+=' · '+short(j.d)+' 顺延'
  if(j.daily&&day>=21)info+=' · 建议'
@@ -375,11 +380,12 @@ function edit(index){
 }
 function exam(s){
  let e=state.exams.find(z=>z.s===s)
- form(sub[s][0]+' · '+md(e.d),fieldline(field('考试开始','time',e.t==null?'':clock(e.t),'time'),minutes('预计分钟数',e.m))+hint('考试日期固定，时长可按准考证调整。'+(state.meta.courses?'不确定时可以留空，保留整个考试日。':'')),'保存时间','已更新考试时段',v=>{
+ let extra=[e.location?'地点：'+esc(e.location):'',e.mode?'形式：'+esc(e.mode):'',e.note?'备注：'+esc(e.note):''].filter(Boolean)
+ form(sub[s][0]+' · '+md(e.d),fieldline(field('考试开始','time',e.t==null?'':clock(e.t),'time'),minutes('预计分钟数',e.m))+(extra.length?`<div class="preview">${extra.join(' · ')}</div>`:'')+hint('考试日期固定，时长可按准考证调整。'+(state.meta.courses?'不确定时可以留空，保留整个考试日。':'')),'保存时间','已更新考试时段',v=>{
  let z=v.exams.find(x=>x.s===s),t=mins(value('time')),m=amount()
  if((v.meta.courses||['i','h'].includes(s))&&!value('time'))t=null;else validTime(t)
  validMinutes(m);z.t=t;z.m=m
- if(v.meta.courses)v.meta.courses.find(c=>c.s===s).time=t==null?'':clock(t)
+ if(v.meta.courses){let c=v.meta.courses.find(c=>c.s===s);c.time=t==null?'':clock(t);c.duration=m}
  ensure(examTime(z)+m<=1440,'考试不能跨天。')
  ensure(![...fixed(v,e.d).filter(b=>b.exam&&b.s!==s),...forDay(v,e.d).filter(b=>b.done)].some(b=>clash({t:examTime(z),m},b)),'与其他考试或已完成学习重叠。')
  return schedule(v,e.d)
@@ -406,7 +412,7 @@ function verify(v){
  ensure(Object.entries(catalog).every(([s,a])=>/^[a-z][0-9]{0,2}$/.test(s)&&Array.isArray(a)&&a.every(clean)&&/^#[a-f0-9]{6}$/i.test(a[2])&&/^#[a-f0-9]{6}$/i.test(a[3])),'科目异常')
  ensure(meta.checks.every(([d,n,ids])=>Number.isInteger(d)&&clean(n)&&Array.isArray(ids))&&meta.stages.every(a=>clean(a[1])&&clean(a[2]))&&(meta.courses?meta.courses.every(c=>masteryLevels.includes(c.mastery)&&Number.isInteger(c.total)&&Number.isInteger(c.learned))&&Number.isFinite(meta.hours):meta.notes.every(clean)),'计划信息异常')
  const valid=(x,n=1440)=>Number.isInteger(x)&&x>=0&&x<=n
- for(let e of v.exams)ensure(Object.hasOwn(catalog,e.s)&&valid(e.d,meta.last)&&(e.t===null||valid(e.t))&&valid(e.m)&&e.m>0,'考试异常')
+ for(let e of v.exams)ensure(Object.hasOwn(catalog,e.s)&&valid(e.d,meta.last)&&(e.t===null||valid(e.t))&&valid(e.m)&&e.m>0&&(!e.location||clean(e.location))&&(!e.mode||clean(e.mode))&&(!e.note||clean(e.note)),'考试异常')
  for(let j of v.jobs)ensure(typeof j.n==='string'&&typeof j.id==='string'&&Object.hasOwn(catalog,j.s)&&valid(j.d,meta.last)&&valid(j.m,100000)&&Number.isFinite(j.rank),'任务异常')
  for(let b of [...v.pending,...v.plan])ensure(job(v,b.id)&&valid(b.d,meta.last)&&valid(b.m,100000)&&b.m>0,'时间异常')
  for(let b of v.plan)ensure(valid(b.t)&&b.t+b.m<=1440&&b.d<=meta.last,'时间异常')

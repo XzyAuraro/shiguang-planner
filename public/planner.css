@@ -2,10 +2,24 @@
 .startHero h1{font-size:32px;margin:10px 0 7px}
 .onboard{margin-top:22px;padding:26px 30px}
 .setupTitle,.setupTitle h2,.availability,.endSetup{display:flex;align-items:center}
-.setupTitle{justify-content:space-between;gap:10px;margin-bottom:6px}
-.setupTitle h2{gap:9px}.setupTitle svg{color:var(--green)}
-.setupTitle .actions{gap:22px}
+.setupTitle{justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+.setupTitle h2{gap:9px}.setupTitle h2 svg{color:var(--green)}
+.setupTitle .actions{gap:14px;flex-wrap:wrap}
+.ocrBanner{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:10px 0 14px;padding:15px 18px;border-radius:15px;background:linear-gradient(110deg,#eff8f2,#f6faf7);border:1.5px dashed #bfd9ca;transition:border-color .16s,background .16s,box-shadow .16s}
+.ocrBanner.dragging,.ocrBanner:hover{border-color:var(--green);background:#e9f5ee;box-shadow:0 0 0 3px #23745910}
+.ocrBannerText{display:flex;align-items:center;gap:13px;min-width:0}
+.ocrBannerIcon{width:42px;height:42px;border-radius:12px;background:white;color:var(--green);border:1px solid #d9ebe0;display:grid;place-items:center;flex:none}
+.ocrBannerText strong{display:block;font-size:15px;color:#174234;margin-bottom:2px}
+.ocrBannerText .hint{font-size:12.5px;line-height:1.55}
+.ocrBannerBtn{flex:none;padding:10px 16px}
+.ocrGuide{display:flex;align-items:center;gap:8px;margin:0 0 12px;padding:11px 15px;border-radius:12px;background:#edf7f0;border:1px solid #cfe6d8;color:#1c5b45;font-size:13.5px;line-height:1.6}
+.ocrGuide[hidden]{display:none}
+.ocrGuide svg{color:var(--green);margin-right:6px;vertical-align:-3px}
 .course{position:relative;display:grid;grid-template-columns:1.65fr 1.25fr 1fr .9fr 1fr 1fr 34px;gap:14px;align-items:end;margin-top:20px;padding-top:20px;border-top:1px solid var(--line)}
+.course.imported{animation:ocrArrive 1.4s ease}
+@keyframes ocrArrive{0%{background:#e7f6ec;border-radius:12px}100%{background:transparent}}
+.courseMeta{grid-column:1 / -1;margin-top:-6px;font-size:12px;color:#5b7367;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.courseMeta span{background:#f2f7f4;border:1px solid #e1ece5;border-radius:7px;padding:2px 9px;overflow-wrap:anywhere}
 .course label,.availability label{display:block;font-weight:500;color:#445a50}
 .course input,.course select,.availability input{margin-top:7px;color:var(--ink);min-width:0;max-width:100%}
 .course small{color:var(--muted);font-size:11px}
@@ -30,8 +44,12 @@
  .onboard{margin-top:14px;padding:17px 15px}
  .setupTitle{flex-wrap:wrap}
  .setupTitle h2{font-size:17px}
- .setupTitle .actions{gap:10px}
+ .setupTitle .actions{gap:8px;width:100%}
  .setupTitle .actions svg,.setupTitle h2 svg{display:none}
+ .ocrBanner{flex-direction:column;align-items:stretch;gap:11px;padding:13px 13px}
+ .ocrBannerIcon{width:36px;height:36px}
+ .ocrBannerText strong{font-size:14px}
+ .ocrBannerBtn{width:100%}
  .startHero h1{font-size:24px;margin-top:5px}
  .course{grid-template-columns:repeat(2,minmax(0,1fr));padding:16px 0 0;gap:13px 10px;margin-top:15px}
  .course label:first-child{grid-column:1 / -1;padding-right:42px}

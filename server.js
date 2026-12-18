@@ -23,8 +23,36 @@ await query(`CREATE TABLE IF NOT EXISTS study_sessions(
 
 const app=express()
 if(prod)app.set('trust proxy',1)
-app.use(helmet({contentSecurityPolicy:{directives:{'upgrade-insecure-requests':prod?[]:null,'form-action':["'self'"],'frame-ancestors':["'none'"]}},strictTransportSecurity:prod}))
+app.use(helmet({
+ contentSecurityPolicy:{
+  directives:{
+   'upgrade-insecure-requests':prod?[]:null,
+   'form-action':["'self'"],
+   'frame-ancestors':["'none'"],
+   'script-src':["'self'","'wasm-unsafe-eval'"],
+   'worker-src':["'self'",'blob:'],
+   'img-src':["'self'",'data:','blob:'],
+   'connect-src':["'self'",'data:','blob:']
+  }
+ },
+ strictTransportSecurity:prod
+}))
 app.get('/healthz',(_req,res)=>res.json({ok:true}))
+const ortDist=fileURLToPath(new URL('./node_modules/onnxruntime-web/dist/',import.meta.url))
+const ortAllowed=new Set(['ort.wasm.min.js','ort-wasm-simd-threaded.mjs','ort-wasm-simd-threaded.wasm'])
+app.use('/vendor/ort',(req,res,next)=>{
+ const file=req.path.replace(/^\/+/,'')
+ if(!ortAllowed.has(file))return res.status(404).end()
+ next()
+},express.static(ortDist,{
+ maxAge:'365d',
+ immutable:true,
+ setHeaders(res,filePath){
+  if(filePath.endsWith('.wasm'))res.type('application/wasm')
+  else if(filePath.endsWith('.mjs'))res.type('text/javascript; charset=utf-8')
+ }
+}))
+app.use('/ocr-models',express.static(fileURLToPath(new URL('./public/ocr-models/',import.meta.url)),{maxAge:'365d',immutable:true}))
 app.use(express.static(fileURLToPath(new URL('./public/',import.meta.url)),{maxAge:0}))
 const fail=(res,code,error)=>res.status(code).json({error})
 app.use('/api',(req,res,next)=>{

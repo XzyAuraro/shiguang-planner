@@ -20,9 +20,16 @@ function generate(begin,hours,courses){
   const strength=masteryLevels.indexOf(mastery)
   ensure(strength!==-1,name+' 的掌握程度请选择薄弱、一般或熟练。')
   ensure(!time||/^([01]?\d|2[0-3]):[0-5]\d$/.test(time),name+' 请按 HH:MM 填写考试时间。')
-  const t=time?mins(time):null,m=t==null?120:Math.min(120,1440-t)
+  const cleanMeta=x=>typeof x==='string'?x.replace(/[<>&]/g,'').trim().slice(0,40):''
+  const rawDur=Number(item.duration),baseDur=Number.isInteger(rawDur)&&rawDur>=15&&rawDur<=480?rawDur:120
+  const t=time?mins(time):null,m=t==null?baseDur:Math.min(baseDur,1440-t)
   ensure(t===null||!exams.some(e=>e.d===d&&e.t!==null&&t<e.t+e.m&&e.t<t+m),name+' 和另一场考试重叠，请检查时间（默认每场 2 小时）。')
-  exams.push({s,d,t,m})
+  const location=cleanMeta(item.location),mode=cleanMeta(item.mode),note=cleanMeta(item.note)
+  const examEntry={s,d,t,m}
+  if(location)examEntry.location=location
+  if(mode)examEntry.mode=mode
+  if(note)examEntry.note=note
+  exams.push(examEntry)
   last=Math.max(last,d)
   catalog[s]=[name,...colors[i%colors.length]]
   let items=[]
@@ -35,7 +42,12 @@ function generate(begin,hours,courses){
    jobs.push({...x,id:s+'-'+k,s,d:target,rank:target*10+strength+k/1000,order:k})
   })
   checks.push([Math.max(0,d-1),name+' · 考前准备',[jobs.at(-1).id]])
-  return {s,name,exam,time:time||'',total:+total,learned:+learned,mastery}
+  const saved={s,name,exam,time:time||'',total:+total,learned:+learned,mastery}
+  if(baseDur!==120)saved.duration=baseDur
+  if(location)saved.location=location
+  if(mode)saved.mode=mode
+  if(note)saved.note=note
+  return saved
  })
  ensure(jobs.length<=650,'未完成章节过多，请分阶段制定计划。')
  catalog.x=['其他','star','#5d7373','#edf2f2'];catalog.r=['休息','coffee','#747b76','#f4f5f3']
@@ -84,17 +96,43 @@ function customSchedule(v,from){
  v.plan.sort((a,b)=>a.d-b.d||a.t-b.t)
  return v
 }
-let building=false
+let building=false,ocrAssetsPromise=null
 const headings=['科目','考试日期','考试时间','总章节数','已学章节数','掌握程度']
-function courseFields(c={}){
- return `<div class="course">
+function loadOcrAssets(){
+ if(ocrAssetsPromise)return ocrAssetsPromise
+ ocrAssetsPromise=(async()=>{
+  if(!document.querySelector('link[href="/ocr.css"]')){
+   const link=document.createElement('link')
+   link.rel='stylesheet';link.href='/ocr.css'
+   document.head.appendChild(link)
+  }
+  const loadScript=src=>new Promise((resolve,reject)=>{
+   if(document.querySelector(`script[src="${src}"]`)){resolve();return}
+   const s=document.createElement('script')
+   s.src=src;s.onload=resolve;s.onerror=()=>reject(Error('无法加载截图识别组件，请检查网络后重试。'))
+   document.head.appendChild(s)
+  })
+  await loadScript('/exam-parser.js')
+  await loadScript('/ocr-ui.js')
+ })().catch(err=>{ocrAssetsPromise=null;throw err})
+ return ocrAssetsPromise
+}
+function courseFields(c={},imported=false){
+ const metaParts=[]
+ if(c.time&&c.endTime)metaParts.push(`${c.time}–${c.endTime}`+(c.duration?`（${c.duration} 分钟）`:''))
+ else if(c.duration&&c.duration!==120)metaParts.push(`预计 ${c.duration} 分钟`)
+ if(c.location)metaParts.push(c.location)
+ if(c.mode)metaParts.push(c.mode)
+ if(c.note)metaParts.push(c.note)
+ return `<div class="course${imported?' imported':''}" data-duration="${esc(c.duration||'')}" data-location="${esc(c.location||'')}" data-mode="${esc(c.mode||'')}" data-note="${esc(c.note||'')}">
  <label>科目<input name="course" maxlength="40" placeholder="填写科目名称" value="${esc(c.name)}"></label>
  <label>考试日期<input name="exam" type="date" value="${esc(c.exam)}"></label>
  <label>考试时间 <small>选填</small><input name="time" type="time" value="${esc(c.time)}"></label>
  <label>总章节数<input name="total" type="number" min="1" max="150" placeholder="共几章" value="${esc(c.total)}"></label>
  <label>已学章节数<input name="learned" type="number" min="0" value="${esc(c.learned??0)}"></label>
  <label>掌握程度<select name="mastery">${options(masteryLevels.map(x=>[x,x]),c.mastery||'一般')}</select></label>
- ${ib('dropCourse','close','删除这门课')}</div>`
+ ${ib('dropCourse','close','删除这门课')}
+ ${metaParts.length?`<div class="courseMeta"><span>${esc(metaParts.join(' · '))}</span></div>`:''}</div>`
 }
 function parseTable(text){
  let lines=text.replace(/^\uFEFF/,'').trim().split(/\r?\n/).filter(x=>x.trim())
@@ -125,10 +163,18 @@ function wizard(){
  $('nav').innerHTML=''
  statusBar()
  $('#main').innerHTML=`<section class="hero startHero">${scenery()}<div class="tag">${icon('flag',16)}个人复习计划</div>
- <h1>创建你的复习计划</h1><p>填好考试时间和学习进度，预览每天的安排。</p></section>
+ <h1>创建你的复习计划</h1><p>上传教务系统考试截图或填入科目与进度，自动生成每天的复习安排。</p></section>
  <section class="card onboard">
  <div class="setupTitle"><h2>${icon('book',21)}考试与章节</h2><div class="actions">${button('example','下载模板','save','link') }${button('batch','导入表格','grid')}</div></div>
- <p class="hint">每门课填一行。可以从 Excel 粘贴或导入 CSV，只有考试日程表也可以先导入，再补章节数。</p>
+ <div class="ocrBanner" id="ocrQuickDrop">
+  <div class="ocrBannerText">
+   <span class="ocrBannerIcon">${icon('image',20)}</span>
+   <div><strong>上传教务系统考试截图，自动识别科目与时间</strong><p class="hint">纯浏览器本地识别，不上传学号与姓名 · 支持多图连传、拖入图片或直接按 Ctrl + V 粘贴截图。</p></div>
+  </div>
+  ${button('screenshot','上传考试截图','image','primary ocrBannerBtn')}
+ </div>
+ <div id="ocrGuide" class="ocrGuide" hidden></div>
+ <p class="hint">每门课填一行。也可从 Excel 粘贴或导入 CSV，导入考试日程后再补充各科总章节数和掌握程度。</p>
  <div id="courses">${courseFields()}</div>
  <div class="newCourse">${button('moreCourse','添加科目','plus','link')}</div>
  <div class="availability">${field('开始复习','begin',isoNow(),'date')}${field('每天可学（小时）','hours',4,'number','min="0.5" max="10" step="0.5"')}
@@ -136,6 +182,49 @@ function wizard(){
  <p class="error" id="setupErr" role="alert"></p>
  <div class="actions endSetup">${state?button('cancelBuild','返回原计划'):button('settings','账号与备份','settings','link')}${button('reviewPlan','预览计划','right','primary')}</div></section>`
  function fail(e){$('#setupErr').textContent=e.message}
+ function existingCourseRows(){
+  const els=[...document.querySelectorAll('.course')]
+  const isSingleBlank=els.length===1&&![...els[0].querySelectorAll('input')].some(el=>el.value&&el.value!=='0')
+  return {els,isSingleBlank}
+ }
+ async function openScreenshotImporter(initialFiles=[]){
+  $('#setupErr').textContent=''
+  try{
+   await loadOcrAssets()
+   window.ScreenshotOCR.open({
+    initialFiles,
+    getBaseDate:()=>value('begin')||isoNow(),
+    getExistingNames:()=>[...document.querySelectorAll('.course [name="course"]')].map(el=>el.value.trim()).filter(Boolean),
+    getExistingCount:()=>{const {els,isSingleBlank}=existingCourseRows();return isSingleBlank?0:els.length},
+    onFallbackTable:()=>importTable(),
+    onConfirm:list=>{
+     const {els,isSingleBlank}=existingCourseRows()
+     ensure((isSingleBlank?0:els.length)+list.length<=24,'总科目数超过 24 门。')
+     if(isSingleBlank)els[0].remove()
+     $('#courses').insertAdjacentHTML('beforeend',list.map(c=>courseFields(c,true)).join(''))
+     const guide=$('#ocrGuide')
+     if(guide){
+      guide.hidden=false
+      guide.innerHTML=`<span>${icon('check',16)}已从截图导入 <b>${list.length}</b> 门考试，请补充每门课的「总章节数」「已学章节数」与「掌握程度」，再点击右下角「预览计划」。</span>`
+     }
+     const firstTotal=$('#courses .course.imported [name="total"]')
+     if(firstTotal){firstTotal.scrollIntoView({behavior:'smooth',block:'center'});setTimeout(()=>firstTotal.focus(),220)}
+     toast(`已导入 ${list.length} 门考试，请补充章节信息`,false)
+    }
+   })
+  }catch(err){fail(err)}
+ }
+ const dropBanner=$('#ocrQuickDrop')
+ if(dropBanner){
+  dropBanner.ondragover=e=>{e.preventDefault();dropBanner.classList.add('dragging')}
+  dropBanner.ondragleave=()=>dropBanner.classList.remove('dragging')
+  dropBanner.ondrop=e=>{
+   e.preventDefault();dropBanner.classList.remove('dragging')
+   const files=[...(e.dataTransfer?.files||[])]
+   if(files.length)openScreenshotImporter(files)
+  }
+ }
+ window._openWizardScreenshot=openScreenshotImporter
  $('#main').onclick=e=>{
   let btn=e.target.closest('button')
   if(!btn||!building)return
@@ -158,16 +247,22 @@ function wizard(){
     a.download='考试日程与章节模板.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)
    }
    if(k==='batch')importTable()
+   if(k==='screenshot')openScreenshotImporter()
    if(k==='reviewPlan'){
     let rows=[...document.querySelectorAll('.course')].map(el=>{
-     const value=n=>el.querySelector('[name="'+n+'"]').value
-     return {name:value('course'),exam:value('exam'),time:value('time'),total:value('total'),learned:value('learned'),mastery:value('mastery')}
+     const val=n=>el.querySelector('[name="'+n+'"]').value
+     const durNum=Number(el.dataset.duration)
+     return {
+      name:val('course'),exam:val('exam'),time:val('time'),total:val('total'),learned:val('learned'),mastery:val('mastery'),
+      duration:Number.isInteger(durNum)&&durNum>0?durNum:undefined,
+      location:el.dataset.location||'',mode:el.dataset.mode||'',note:el.dataset.note||''
+     }
     })
     let v=generate(value('begin'),Number(value('hours')),rows)
     verify(v)
     let info=v.meta.courses.map(c=>{
       let m=sum(v.jobs.filter(j=>j.s===c.s))
-      return `<div class="row"><div class="desc"><strong>${esc(c.name)}</strong><small class="muted">${c.exam} · ${c.mastery} · 还剩 ${c.total-c.learned} 章</small></div><b>${dur(m)}</b></div>`
+      return `<div class="row"><div class="desc"><strong>${esc(c.name)}</strong><small class="muted">${c.exam}${c.time?' '+c.time:''}${c.location?' · '+esc(c.location):''} · ${c.mastery} · 还剩 ${c.total-c.learned} 章</small></div><b>${dur(m)}</b></div>`
     }).join('')
     let first=v.plan[0]?.d
     let firstDay=first==null?'':`<div class="preview"><b>首次学习 · 第 ${first+1} 天</b>${forDay(v,first).map(b=>`<div><span>${clock(b.t)}–${clock(b.t+b.m)}</span><span>${esc(v.meta.catalog[job(v,b.id).s][0]+' · '+job(v,b.id).n)}</span></div>`).join('')}</div>`
@@ -182,6 +277,20 @@ function wizard(){
    }
   }catch(err){fail(err)}
  }
+}
+if(typeof window!=='undefined'&&!window._wizardPasteBound){
+ window._wizardPasteBound=true
+ window.addEventListener('paste',e=>{
+  if(!building||modal.open||!window._openWizardScreenshot)return
+  const files=[]
+  for(const item of e.clipboardData?.items||[]){
+   if(item.kind==='file'&&item.type.startsWith('image/')){
+    const f=item.getAsFile()
+    if(f)files.push(new File([f],'粘贴截图.png',{type:f.type||'image/png'}))
+   }
+  }
+  if(files.length){e.preventDefault();window._openWizardScreenshot(files)}
+ })
 }
 function importTable(){
  openBox('导入考试日程',hint('上传 UTF-8 CSV，或复制 Excel 单元格粘贴到下方。支持只导入科目、考试日期和时间，章节信息可稍后补填。')+
