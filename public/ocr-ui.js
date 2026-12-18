@@ -9,6 +9,34 @@
   let worker = null;
   let jobSeq = 0;
   let activeJob = null;
+  let aiStatusCache = null;
+
+  async function checkAiAvailable() {
+    if (aiStatusCache !== null) return aiStatusCache;
+    try {
+      const r = await fetch('/api/ai/status', { cache: 'no-store', credentials: 'same-origin' });
+      if (!r.ok) return false;
+      const data = await r.json();
+      aiStatusCache = !!data.deepseek;
+      return aiStatusCache;
+    } catch {
+      return false;
+    }
+  }
+
+  async function refineWithDeepSeek(rawText, baseDate) {
+    const r = await fetch('/api/ai/parse-ocr', {
+      method: 'POST',
+      cache: 'no-store',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-Study': '1' },
+      body: JSON.stringify({ rawText, baseDate }),
+      signal: AbortSignal.timeout(30000),
+    });
+    const out = await r.json();
+    if (!r.ok) throw new Error(out.error || 'AI 整理暂时不可用');
+    return Array.isArray(out.exams) ? out.exams : [];
+  }
 
   function ensureWorker() {
     if (worker) return worker;
@@ -284,13 +312,47 @@
             });
 
             next.rawText = parsed.rawText || '';
-            if (parsed.exams.length) {
+            let finalExams = parsed.exams;
+
+            // If DeepSeek is configured on server, refine anonymized OCR text with LLM semantic parsing for near-100% layout compatibility!
+            if (next.rawText && await checkAiAvailable()) {
+              try {
+                session.progress = { pct: 95, detail: '正在请 DeepSeek 智能整理科目与时间…' };
+                updateProgressDom();
+                const aiRows = await refineWithDeepSeek(next.rawText, getBaseDate());
+                if (aiRows.length) {
+                  const mapped = aiRows.map((x, idx) => ({
+                    id: next.id + '-ai-' + idx + '-' + Math.random().toString(36).slice(2, 6),
+                    sourceId: next.id,
+                    selected: true,
+                    name: String(x.name || '').trim(),
+                    examDate: String(x.examDate || '').trim(),
+                    startTime: String(x.startTime || '').trim(),
+                    endTime: String(x.endTime || '').trim(),
+                    duration: null,
+                    location: String(x.location || '').trim(),
+                    mode: String(x.mode || '').trim(),
+                    note: String(x.note || '').trim(),
+                    yearInferred: !!x.yearInferred,
+                    confidence: 0.96,
+                    aiRefined: true,
+                  }));
+                  finalExams = root.ExamParser.evaluateItems(mapped, {
+                    baseDate: getBaseDate(),
+                    existingNames: getExistingNames(),
+                  });
+                }
+              } catch {
+                // Gracefully keep local parser output if AI request fails or times out.
+              }
+            }
+
+            if (finalExams.length) {
               next.status = 'done';
-              next.count = parsed.exams.length;
+              next.count = finalExams.length;
               const prevIds = new Set(session.items.map(x => x.id));
-              session.items.push(...parsed.exams);
+              session.items.push(...finalExams);
               reevaluate();
-              // Auto-uncheck newly appended exact duplicates or duplicates of existing form courses.
               let changed = false;
               for (const it of session.items) {
                 if (!prevIds.has(it.id) && it.issues.some(iss => iss.code === 'duplicate_exact' || iss.code === 'duplicate_existing')) {

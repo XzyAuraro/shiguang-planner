@@ -24,7 +24,7 @@ function bindPlan(){
  real=today()
 }
 function restorePlan(){
- if(state.meta.courses)return generate(state.meta.origin,state.meta.hours,state.meta.courses)
+ if(state.meta.courses)return generate(state.meta.origin,state.meta.hours,state.meta.courses,state.meta.prefs)
  return schedule({...clone(state.meta.base),meta:state.meta})
 }
 const job=(v,id)=>v.jobs.find(x=>x.id===id), title=j=>sub[j.s][0]+' · '+j.n
@@ -36,7 +36,7 @@ function fixed(v,d){
  }
  return arr
 }
-const rule=(v,d)=>v.rules[d]||{start:v.meta.courses?540:600,end:1340,style:'carry'}
+const rule=(v,d)=>v.rules[d]||{start:v.meta.courses?(Number.isInteger(v.meta.prefs?.dailyStart)?v.meta.prefs.dailyStart:540):600,end:v.meta.courses?(Number.isInteger(v.meta.prefs?.dailyEnd)?v.meta.prefs.dailyEnd:1340):1340,style:'carry'}
 function windows(start,end,blocks){
  let p=start,a=[]
  for(let b of blocks.slice().sort((x,y)=>x.t-y.t)){

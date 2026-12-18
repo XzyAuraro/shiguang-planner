@@ -294,6 +294,58 @@ test('timeline card layout skips exam type label, joins wrapped titles and strip
  assert.equal(ev2[0].isDuplicate,false)
 })
 
+test('key-value chat screenshot skips course code, week line and keyboard noise',async()=>{
+ const P=await loadParser()
+ const blocks=[
+  blk('支 刷码出站',40,20,200,44),
+  blk('大学化学 (IV)',40,60,210,86),
+  blk('果程代码：203010040-03 中',40,94,300,118),
+  blk('考试日期：2027-01-09（星期六）',40,126,310,150),
+  blk('考试时间：14:00-16:00',40,158,260,182),
+  blk('考试周次：第19周',40,190,220,214),
+  blk('考试地点：江安一教B座B501',40,222,300,246),
+  blk('座位号：74',40,254,160,278),
+  blk('6.有机化学(IV)',40,304,220,330),
+  blk('课程代码：203314020-01',40,338,290,362),
+  blk('考试日期：2027-01-13（星期三）',40,370,310,394),
+  blk('考试时间：16:30-18:30',40,402,260,426),
+  blk('考试周次：第20周',40,434,220,458),
+  blk('考试地点：江安综合楼C座C304',40,466,320,490),
+  blk('座位号：86',40,498,160,522),
+  blk('Send a message',40,560,220,584),
+  blk('我 你 不 这 他 好 笑 对 但是',20,620,360,644),
+ ]
+ const res=P.parseOcrBlocks(blocks,{baseDate:'2026-12-18',imageWidth:390,imageHeight:844})
+ assert.equal(res.exams.length,2)
+ assert.equal(res.exams[0].name,'大学化学 (IV)')
+ assert.equal(res.exams[0].examDate,'2027-01-09')
+ assert.equal(res.exams[0].startTime,'14:00')
+ assert.equal(res.exams[0].endTime,'16:00')
+ assert.equal(res.exams[0].location,'江安一教B座B501')
+ assert.equal(res.exams[0].note,'座位号 74')
+ assert.equal(res.exams[1].name,'有机化学(IV)')
+ assert.equal(res.exams[1].examDate,'2027-01-13')
+ assert.equal(res.exams[1].startTime,'16:30')
+ assert.equal(res.exams[1].location,'江安综合楼C座C304')
+ assert.equal(res.exams[1].note,'座位号 86')
+})
+
+test('preference-aware scheduler supports focused vs interleaved modes and interleaved practice',async()=>{
+ const appCode=await readFile('public/app.js','utf8')
+ const plannerCode=await readFile('public/planner.js','utf8')
+ const base=`${appCode.split('const paths=')[0]}\n${plannerCode}\nfunction ensure(x,m){if(!x)throw Error(m)}`
+ const courses=[
+  {name:'高等数学',exam:'2027-01-10',time:'09:00',total:8,learned:0,mastery:'薄弱'},
+  {name:'有机化学',exam:'2027-01-12',time:'14:00',total:8,learned:0,mastery:'一般'}
+ ]
+ const pInter=JSON.parse(vm.runInNewContext(`${base};JSON.stringify(generate('2026-12-20',4,${JSON.stringify(courses)},{mixMode:'interleave',practiceStyle:'interleaved_practice',sessionMinutes:60}))`))
+ const pFocus=JSON.parse(vm.runInNewContext(`${base};JSON.stringify(generate('2026-12-20',4,${JSON.stringify(courses)},{mixMode:'focused',practiceStyle:'review_then_practice',sessionMinutes:60}))`))
+ assert.ok(pInter.jobs.some(j=>j.n.includes('阶段刷题与巩固')),'interleaved_practice should insert mid-course practice jobs')
+ assert.ok(!pFocus.jobs.some(j=>j.n.includes('阶段刷题与巩固')),'review_then_practice should keep practice at the end')
+ const day0FocusSubjs=new Set(pFocus.plan.filter(b=>b.d===0).map(b=>pFocus.jobs.find(j=>j.id===b.id).s))
+ assert.equal(day0FocusSubjs.size,1,'focused mode should concentrate on 1 subject first')
+})
+
 test('server serves lazy OCR assets with immutable cache and safe CSP',async t=>{
  const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'0',DATABASE_URL:'',NODE_ENV:'test',RENDER:'',STUDY_DB:'memory://'},stdio:['ignore','pipe','inherit']})
  t.after(()=>{server.kill()})

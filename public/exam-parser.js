@@ -286,12 +286,15 @@
     if (/^\d{4,}[A-Za-z0-9\-_]*$/.test(t)) return true;
     // Credits / GPA
     if (/^\d(?:\.\d)?\s*学?分?$/.test(t)) return true;
-    // Browser address bar / URLs / domains
-    if (/(?:not\s*secure|https?:\/\/|\.edu\.cn|\.com|\.cn\b)/i.test(t)) return true;
+    // Browser address bar / URLs / domains / phone keyboard / chat app chrome
+    if (/(?:not\s*secure|https?:\/\/|\.edu\.cn|\.com|\.cn\b|send\s*a\s*message|astra\s*max)/i.test(t)) return true;
+    if (/^(?:刷码出站|支\s*刷码出站|123\s*拼|[a-zA-Z](?:\s+[a-zA-Z]){1,10}|[\u4e00-\u9fa5](?:\s+[\u4e00-\u9fa5]){3,})$/.test(t)) return true;
+    // Generic key-value metadata lines whose value is purely a course code / ID (even if first char misread e.g. "果程代码: 203010040-03")
+    if (/^[\u4e00-\u9fa5]{2,6}\s*[:：]\s*[A-Za-z0-9\-_.\s]{4,}(?:\s+[\u4e00-\u9fa5·•.]{1,2})?$/.test(t) && !/^(?:考试地点|考场|教室|地点|考试时间|考试日期|时间|日期|座位号?|座号)/.test(t)) return true;
     // Common UI chrome / metadata / labels
     if (/^(?:必修|选修|限选|任选|公选|通识|专业必修|专业选修|公共必修|正常|正常考试|期末|期末考试|已安排|未开始|已完成|查看|详情|打印|导出|查询|返回|首页|我的考试|考试安排|考试日程|考试查询|考试时间轴|时间轴模式|日历模式|全部学期|当前学期|准考证|待考|闭卷|开卷|半开卷|机考|笔试|5G|4G|Wi-?Fi|\d{1,3}%)$/i.test(t)) return true;
     if (/^(?:o\s*)?(?:考试时间轴|选择显示风格|时间轴模式|日历模式)/.test(t)) return true;
-    if (/^(?:学号|姓名|学院|专业|班级|年级|校区|当前用户|欢迎|共\s*\d+\s*[门条场]|第\s*\d+\s*页|合计|总计|打印时间|教务系统|教务处|学生端|考试名称|考试类型|考试批次|准考证号|考试提示信息|考试说明)/.test(t)) return true;
+    if (/^(?:学号|姓名|学院|专业|班级|年级|校区|当前用户|欢迎|共\s*\d+\s*[门条场]|第\s*\d+\s*页|合计|总计|打印时间|教务系统|教务处|学生端|考试名称|考试类型|考试批次|准考证号|考试提示信息|考试说明|[课果]程代码|课程编号|选课课号|课号|考试周次|周次|任课教师|授课教师|开课学院|教学班)/.test(t)) return true;
     if (/^20\d{2}\s*[-—–~/]\s*20\d{2}/.test(t) && /学年|学期/.test(t)) return true;
     if (/^(?:第?\d{1,2}周)?\s*(?:星期|周)[一二三四五六日天]$/.test(t)) return true;
     if (/^(?:座位号?|座号)\s*[:：]?\s*\d{1,3}号?$/.test(t)) return true;
@@ -756,7 +759,7 @@
       const isTimeLabel = /^(?:考试时间|考试日期|开考时间|考试场次|时间|日期)\s*[:：]/.test(txt);
       const isCourseLabel = /^(?:课程名称|课程名|考试科目|科目名称|科目|课程)\s*[:：]/.test(txt);
       const isSeatLine = /(?:座位号?|座号)\s*[:：]?\s*\d{1,3}/.test(txt);
-      const isMetaNoiseLine = /(?:^|\s)(?:考试名称|考试类型|考试批次|准考证号|考试提示信息|考试说明|选择显示风格|时间轴模式|日历模式|考试时间轴)\s*[:：]?/.test(txt);
+      const isMetaNoiseLine = /(?:^|\s)(?:考试名称|考试类型|考试批次|准考证号|考试提示信息|考试说明|选择显示风格|时间轴模式|日历模式|考试时间轴|[课果]程代码|课程编号|选课课号|课号|考试周次|周次|任课教师|授课教师|开课学院|教学班)\s*[:：]?/.test(txt);
       const isNoise = (isMetaNoiseLine || isNoiseText(txt)) && !dateInfo && !timeInfo && !isLocLine && !isSeatLine;
 
       // Determine if this row is purely a date group header (e.g. "12月29日 星期二")
@@ -956,19 +959,19 @@
         }
       }
 
-      // Look forward (up to 3 rows, stopping before the next card's title or next anchor) for time / location / seat / mode.
+      // Look forward (up to 6 rows, skipping metadata like "考试周次: 第19周", stopping before next card's title).
       const nextCardTitleIdx = (() => {
         if (nextAnchor >= annotated.length) return annotated.length;
-        // If the row right before nextAnchor looks like a course title (not loc/seat/time), reserve it for nextAnchor!
-        for (let p = nextAnchor - 1; p > idx && p >= nextAnchor - 2; p--) {
+        for (let p = nextAnchor - 1; p > idx && p >= nextAnchor - 3; p--) {
           const cand = annotated[p];
           if (cand.isLocLine || cand.isSeatLine || cand.isTimeLabel) break;
+          if (cand.isNoise) continue;
           if (cand.courseCand && !cand.dateInfo && !cand.timeInfo) return p;
         }
         return nextAnchor;
       })();
 
-      for (let f = idx + 1; f < nextCardTitleIdx && f <= idx + 4; f++) {
+      for (let f = idx + 1; f < nextCardTitleIdx && f <= idx + 6; f++) {
         if (used.has(f)) break;
         const nxt = annotated[f];
         if (!timeInfo && nxt.timeInfo && !nxt.dateInfo) {
@@ -993,6 +996,9 @@
           if (loc.seat) notes.push(loc.seat);
           rawLines.push(nxt.txt);
           used.add(f);
+          continue;
+        }
+        if (nxt.isNoise) {
           continue;
         }
         if (nxt.mode && !nxt.courseCand) {
